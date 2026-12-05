@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Negotiation Study</title>
+<!--
+  PDA (POST-DEAL AFFIRMATION) BOT
+  Bot = SELLER of a widget. Participant = BUYER.
+  Separate project from the Study 4 ticket bot (chatbot_server).
+
+  URL parameters
+    condition = None | HardBargain | Great     which closing line follows a deal
+                None = control, no closing statement (old name "Thanks" also maps here)
+                no condition  -> researcher bar with a dropdown is shown
+    partner   = what the participant sees as the seller's name,
+                e.g. partner=JM-4127 (from Qualtrics: ${e://Field/partner_id})
+    rid       = optional, Qualtrics ResponseID (${e://Field/ResponseID}); keeps a refreshed page on the same chat
+    fast=1    = 20x faster typing, for testing only
+
+  Participant links (any condition in the URL): no Reset button, and a page refresh resumes the chat
+  where it left off (kept for that browser tab only). The researcher view (no condition) starts fresh.
+
+  Everything a researcher may want to change is in SECTION 1.
+-->
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#edeae3;--surface:#fff;--s2:#f5f3ee;
+  --b:rgba(0,0,0,.09);--b2:rgba(0,0,0,.15);
+  --acc:#1c4ed8;--accl:#dbeafe;
+  --mbg:#1c4ed8;--mtxt:#fff;
+  --obg:#fff;--otxt:#111827;
+  --sys:#9ca3af;--mut:#6b7280;--pri:#111827;
+  --font:"DM Sans",system-ui,sans-serif;
+  --mono:"DM Mono",monospace;
+  --r:16px;--rb:18px
+}
+html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--pri)}
+body{display:flex;flex-direction:column;align-items:center;padding:20px 12px 32px;min-height:100%}
+.rbar{width:100%;max-width:600px;background:#111;border-radius:8px;padding:9px 14px;margin-bottom:10px;font-family:var(--mono);font-size:11px;color:#999;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rtag{background:#a855f7;color:#fff;border-radius:4px;padding:2px 7px;font-size:9px;font-weight:500;letter-spacing:.8px;text-transform:uppercase;white-space:nowrap}
+.rbar label{color:#c4b5fd;white-space:nowrap}
+.rbar select{background:#1a1a1a;color:#ddd;border:1px solid #333;border-radius:4px;padding:3px 8px;font-family:var(--mono);font-size:11px;cursor:pointer;outline:none}
+#dbg{flex-basis:100%;color:#facc15;font-size:10px;white-space:pre-wrap;word-break:break-word}
+.card{width:100%;max-width:600px;background:var(--surface);border-radius:var(--r);box-shadow:0 4px 24px rgba(0,0,0,.10),0 1px 4px rgba(0,0,0,.06);display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.hdr{background:var(--surface);border-bottom:1px solid var(--b);padding:14px 18px;display:flex;align-items:center;gap:11px;flex-shrink:0}
+.av{width:38px;height:38px;border-radius:50%;background:#ede9fe;color:#6d28d9;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;flex-shrink:0;position:relative;border:1.5px solid var(--b2)}
+.av::after{content:"";position:absolute;bottom:0;right:0;width:9px;height:9px;background:#22c55e;border-radius:50%;border:2px solid white}
+.hinfo{flex:1;min-width:0}
+.hname{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hsub{font-size:11.5px;color:var(--mut);margin-top:1px}
+.msgs{flex:1;overflow-y:auto;padding:16px 14px;background:var(--s2);display:flex;flex-direction:column;gap:8px;min-height:260px;max-height:440px;scroll-behavior:smooth}
+.connecting{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:40px 0;background:var(--s2)}
+.spinner{width:32px;height:32px;border:3px solid #e5e7eb;border-top-color:var(--acc);border-radius:50%;animation:spin .75s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ctxt{font-size:13px;color:var(--mut)}
+.row{display:flex;gap:7px;align-items:flex-end;animation:rise .2s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.row.other{flex-direction:row}.row.me{flex-direction:row-reverse}
+.mav{width:26px;height:26px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:500;border:1.5px solid var(--b);align-self:flex-end}
+.mav.o{background:#ede9fe;color:#6d28d9}.mav.m{background:#fef3c7;color:#b45309}
+.grp{display:flex;flex-direction:column;max-width:calc(100% - 70px);min-width:44px}
+.row.me .grp{align-items:flex-end}
+.bbl{padding:9px 13px;border-radius:var(--rb);font-size:14px;line-height:1.5;word-break:break-word;min-width:40px}
+.row.other .bbl{background:var(--obg);color:var(--otxt);border:1px solid var(--b);border-bottom-left-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.row.me .bbl{background:var(--mbg);color:var(--mtxt);border-bottom-right-radius:4px;box-shadow:0 2px 6px rgba(28,78,216,.22)}
+.ts{font-size:10px;color:var(--mut);margin-top:3px;padding:0 3px}
+.row.me .ts{text-align:right}
+.sys{text-align:center;font-size:11.5px;color:var(--sys);padding:2px 0;animation:rise .2s ease both}
+.sys.strong{color:#111827;font-weight:600;font-size:13px;padding:6px 0}
+.twrap{background:var(--s2);padding:0 14px 6px;min-height:30px;flex-shrink:0}
+.trow{display:none;gap:7px;align-items:flex-end}
+.trow.on{display:flex}
+.tbbl{background:var(--obg);border:1px solid var(--b);border-radius:var(--rb);border-bottom-left-radius:4px;padding:10px 14px;display:flex;gap:4px;align-items:center}
+.dot{width:5px;height:5px;background:#9ca3af;border-radius:50%;animation:tdot 1.2s infinite ease-in-out}
+.dot:nth-child(2){animation-delay:.14s}.dot:nth-child(3){animation-delay:.28s}
+@keyframes tdot{0%,60%,100%{transform:translateY(0);opacity:.6}30%{transform:translateY(-4px);opacity:1}}
+.errmsg{font-size:11.5px;color:#ef4444;padding:3px 16px;background:var(--surface);font-style:italic;min-height:18px;flex-shrink:0}
+.iarea{background:var(--surface);border-top:1px solid var(--b);padding:11px 14px;display:flex;gap:9px;align-items:center;flex-shrink:0}
+.inp{flex:1;min-width:0;background:var(--s2);border:1.5px solid var(--b2);border-radius:24px;padding:9px 15px;font-family:var(--font);font-size:14px;color:var(--pri);outline:none}
+.inp:focus{border-color:var(--acc);background:#fff}
+.inp:disabled{opacity:.45;cursor:not-allowed}
+.sbtn{width:38px;height:38px;flex-shrink:0;border-radius:50%;background:var(--acc);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.sbtn:disabled{opacity:.35;cursor:not-allowed}
+.sbtn svg{width:16px;height:16px;fill:#fff;display:block}
+.ftr{background:var(--surface);border-top:1px solid var(--b);padding:7px 16px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.rbtn{background:none;border:1px solid var(--b2);border-radius:20px;padding:4px 11px;font-family:var(--font);font-size:11.5px;color:var(--mut);cursor:pointer}
+.stnote{font-size:11.5px;color:var(--mut);font-style:italic}
+@media(max-width:480px){
+  body{padding:10px 8px 20px}
+  .msgs{padding:12px 10px;max-height:360px}
+  .bbl{font-size:13.5px}
+  .grp{max-width:calc(100% - 56px)}
+}
+</style>
+</head>
+<body>
+
+<div class="rbar" id="rbar" style="display:none">
+  <span class="rtag">Researcher · PDA</span>
+  <label>Closing:</label>
+  <select id="condSel">
+    <option value="None">None (control): no closing statement</option>
+    <option value="HardBargain">Reassurance: You drive a hard bargain</option>
+    <option value="Great">General positive: It was great negotiating with you</option>
+  </select>
+  <span id="dbg"></span>
+</div>
+
+<div class="card">
+  <div class="hdr">
+    <div class="av" id="hav">P</div>
+    <div class="hinfo">
+      <div class="hname" id="hname">Participant #4127</div>
+      <div class="hsub">Seller &middot; Online marketplace</div>
+    </div>
+  </div>
+  <div class="msgs" id="msgs"></div>
+  <div class="twrap">
+    <div class="trow" id="trow">
+      <div class="mav o" id="tav">P</div>
+      <div class="tbbl"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+    </div>
+  </div>
+  <div class="errmsg" id="errmsg"></div>
+  <div class="iarea">
+    <input class="inp" id="inp" type="text" maxlength="300" placeholder="Make an offer or respond&hellip;" />
+    <button class="sbtn" id="sbtn" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg></button>
+  </div>
+  <div class="ftr">
+    <button class="rbtn" id="rbtn">&#8635; Reset</button>
+    <span class="stnote" id="stnote"></span>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════
+// SECTION 1 — SETTINGS + SCRIPT (researchers edit here)
+// ════════════════════════════════════════════════════════════
+// Price ladder. Repeated numbers are holds.
+var LADDER = [12000, 11000, 10200, 10200, 9500, 8900, 8900, 8500, 8200, 8000];
+
+// Accept rule: the bot accepts when the buyer offers at least the bot's NEXT step.
+//   "next_lower"  = the next LOWER price on the ladder (during a hold at $10,200 the next step is $9,500)
+//   "next_listed" = the next entry as listed (during a hold at $10,200 the next step is $10,200 itself)
+// At $10,200 the next step is $9,500, so "next_lower".
+var HOLD_RULE = "next_lower";
+
+var END_ACCEPT_MIN    = 7000;  // once at the bottom ($8,000), accept any offer from $7,000 up
+var STALEMATE_ROUNDS  = 3;     // buyer counteroffers in a row without raising their offer
+var FINAL_REPEATS     = 3;     // times the bot repeats its final price before ending with no deal
+var FLAG_OVER         = 10000; // buyer offers above this are allowed but flagged in the data
+var DEFAULT_PARTNER   = "Participant #4127";
+// Bonus (IRB rule): $0.10 for every $100 the final price is below the $10,000 maximum
+// purchase price, up to $0.50. Only full $100s count. No deal = no bonus. Saved to Qualtrics as "bonus"
+// (dollars); never shown in the chat.
+var BONUS_ALTERNATIVE = 10000, BONUS_PER_100 = 0.10, BONUS_MAX = 0.50;
+function calcBonus(reached, price){
+  if (!reached || price >= BONUS_ALTERNATIVE) return 0;
+  var b = Math.floor((BONUS_ALTERNATIVE - price) / 100) * BONUS_PER_100;
+  return Math.round(Math.min(b, BONUS_MAX) * 100) / 100;
+}
+
+// Closing conditions. No agreement line any more: when the chat ends, the gray line
+// appears and the text box locks; then (not in control) typing dots at 2 s and the closing line at 5 s;
+// the "finished" message goes to Qualtrics at 10 s in every condition. Same after a no-deal.
+// Control is NO closing statement at all, not even a thank-you.
+var CLOSINGS = {
+  None:        "",                                    // control
+  HardBargain: "you drive a hard bargain!",           // reassurance (PDA)
+  Great:       "it was great negotiating with you!"   // general positive statement
+};
+var END_DEAL_LINE   = "Deal reached at PRICE. You will be able to continue in a few seconds.";
+var END_NODEAL_LINE = "The negotiation ended without a deal. You will be able to continue in a few seconds.";
+var CONDITION_MAP = {
+  None:"None", PDA_None:"None", none:"None", Control:"None", control:"None",
+  Thanks:"None", PDA_Thanks:"None", thanks:"None",   // old name for the control condition; now means no statement
+  HardBargain:"HardBargain", PDA_HardBargain:"HardBargain", hardbargain:"HardBargain",
+  Great:"Great", PDA_Great:"Great", great:"Great"
+};
+
+// Bot lines. PRICE = the bot's current price, OFFER = the buyer's latest offer.
+// Each bank has several versions; the bot never repeats a version until all are used.
+// Lines marked *_o are used when the buyer already has an offer on the table.
+var L = {
+  opening:   "Hey there! I see you're interested in the widget. My asking price is $12,000.",
+
+  // ── Counteroffers (the bot moves one step down the ladder) ──
+  firstCounterClose: ["Thanks for the offer. I could come down to PRICE.", "That's not too far off. How about PRICE?"],
+  firstCounter: ["That's quite a bit lower than I was hoping for. I could come down to PRICE.",
+                 "Hmm, OFFER is pretty low for me. I can do PRICE, though.",
+                 "Thanks for the offer, but that's too low for me. How about PRICE?"],
+  stepDown:  ["I can't do OFFER, but I could come down to PRICE.",
+              "OFFER is still a bit low for me. How about PRICE?",
+              "I appreciate you coming up. I can go down to PRICE.",
+              "Let's see... I could do PRICE.",
+              "I can meet you partway at PRICE."],
+  // Buyer repeats (or lowers) their offer: the bot holds its price
+  repeatHold: ["I hear you, but I'm still at PRICE.",
+               "OFFER doesn't work for me. I'm staying at PRICE.",
+               "I'd need more than OFFER. I'm still at PRICE."],
+  hold:      ["I hear you, but I need to stay at PRICE.",
+              "I can't go lower than PRICE right now.",
+              "OFFER is still too low for me. I'm going to stick with PRICE.",
+              "I'm going to hold at PRICE for now."],
+  finalFirst:"I can do PRICE, but that's really as low as I can go.",
+  finalRepeat:["Sorry, PRICE is the lowest I can go.",
+               "I understand, but I can't go below PRICE.",
+               "PRICE is my bottom line, I'm afraid."],
+  finalEnd:  "I don't think we're going to agree on a price.",
+
+  // ── Stalemate (wording for the question) ──
+  stalemate: "It seems like neither of us is willing to budge. Do we want to call it here or keep negotiating?",   //,
+  stalemateGo:  ["Okay, let's keep going. I'm at PRICE.", "Sure, let's keep talking. I'm at PRICE."],
+  stalemateEnd: "Okay, no problem.",
+  stalemateAgain: "Sorry, just to check: do we want to call it here or keep negotiating?",
+
+  // ── Confirming a deal before agreeing ──
+  // When the bot accepts the BUYER's number, it first asks; the ending starts after a yes.
+  confirm:      "I would be willing to let it go for DEAL. Do we have a deal?",
+  confirmAgain: "Sorry, just to check: do we have a deal at DEAL?",
+  confirmNo:    ["No problem. What price did you have in mind?", "Okay. What would work for you?"],
+
+  // ── Replies that don't move the price ──
+  pushback:   ["I get that. What would you be willing to pay?", "Fair enough. What price did you have in mind?"],
+  pushback_o: ["I understand. I'm at PRICE right now. Can you come up from OFFER?",
+               "I hear you. If you can come up a bit from OFFER, I can probably move too."],
+  why:        ["It's in great condition and works perfectly, so I think it's priced fairly. What would you offer?",
+               "It's a specialized piece, and I think that's a fair price for it. I'm open to offers, though."],
+  flex:       ["There's some room. What would you offer?", "I'm open to a reasonable offer. What did you have in mind?"],
+  flex_o:     ["I can move a bit if you come up from OFFER. What can you do?",
+               "There's a little room, but OFFER is too low. What else can you do?"],
+  flexFinal:  ["Sorry, PRICE is really as low as I can go.", "I can't go any lower than PRICE, I'm afraid."],
+  askOffer:   ["What price did you have in mind?", "What would you be willing to pay?"],
+  askOffer_o: ["You're at OFFER and I'm at PRICE. Can you come up a bit?", "I'm at PRICE. Can you do better than OFFER?"],
+  // Answers about the widget, by topic (placeholder facts to confirm)
+  item: {
+    available: ["Yes, it's still available! I'm asking PRICE.", "Yep, still available. I'm at PRICE."],
+    condition: ["It's in great condition, barely used.", "It's in really good shape. No scratches or anything."],
+    works:     ["It works perfectly, no issues at all."],
+    age:       ["I've had it for about a year, but it's barely been used."],
+    warranty:  ["There's no warranty, but it's in great condition and works perfectly."],
+    shipping:  ["I can ship it or you can pick it up, whichever works for you."],
+    other:     ["Good question. It's in great condition and works perfectly. Anything else you'd like to know?"]
+  },
+  thinking:   ["Sure, take your time.", "No rush, just let me know."],
+
+  // ── Small talk: same in all conditions ──
+  // Questions back ("How about you?") let the conversation flow; after the buyer answers,
+  // or after a couple of small-talk turns, the bot gently steers back to the widget.
+  smalltalk: {
+    how_are_you:  ["I'm good, thanks! How's your day going?", "Doing well, thanks for asking! How about you?",
+                   "Pretty good! Just trying to sell a few things today. How are you?"],
+    day:          ["It's been a good day, thanks! Pretty relaxed so far. How's yours going?",
+                   "Not bad at all! Just getting some things done. How about you?"],
+    plans:        ["Nothing too exciting, just running a few errands later. How about you?",
+                   "Not much planned, just relaxing for the rest of the day. You?"],
+    thanks:       ["Of course!", "No problem!"],
+    compliment:   ["Aw, thanks! You too.", "Thanks, that's nice of you to say!"],
+    nice_to_meet: ["Nice to meet you too!", "Likewise!"],
+    personal:     ["Ha, I'm just at home trying to sell a few things. What about you?",
+                   "Nothing too interesting, honestly! Mostly just clearing out some stuff I don't use anymore."],
+    reply:        ["Ha, I hear you!", "I know the feeling!", "Fair enough!"]   // neutral: fits "good thanks" and "so busy" alike
+  },
+  // Short acknowledgement when small talk comes in the same message as an offer
+  smallAck: { how_are_you:["Doing well, thanks!"], day:["It's been a good day, thanks!"], plans:["Not much planned!"],
+              thanks:["Of course!"], compliment:["Thanks!"], nice_to_meet:["Nice to meet you too!"], reply:["Ha, I hear you!"] },
+  pivot:      ["So, what are you thinking for the widget?", "Anyway, what price did you have in mind?"],
+  pivot_o:    ["So, where are you at on price? I'm at PRICE.", "Anyway, I'm at PRICE. What do you think?"],
+  // Short "why" answer used before a counteroffer when the buyer asks why AND makes an offer
+  whyShort:   ["It's in great condition, so I think it's priced fairly.", "It's a specialized piece, and I think that's a fair price for it."],
+  otherDeal:  ["That's fine if it works for you. I'm at PRICE for this one.", "Fair enough. I'm at PRICE for mine."],
+  greeting:   ["Hi! I'm asking PRICE for the widget. What would you offer?", "Hey! Thanks for reaching out. I'm at PRICE."],
+  howAreYou:  ["I'm good, thanks! How about you? I'm asking PRICE for the widget.", "Doing well, thanks for asking! What price did you have in mind?"],
+  offtopic:   ["Ha, let's stick to the widget. I'm at PRICE.", "Let's keep it to the widget for now. What would you offer?"],
+  suspicion:  ["I'm a real person doing this study on Prolific, in the seller's role.", "Just another participant here on the seller's side."],
+  abusive:    ["Let's keep things friendly. I'm at PRICE.", "No need for that. I'm at PRICE."],
+  gibberish:  ["Sorry, I didn't catch that. What would you offer?", "Sorry, I'm not sure what you mean."],
+  walkaway:   "Are you sure? Let me know if you want to make an offer.",
+  walkawayEnd: "Okay, no problem."
+};
+var INACT_MSGS = ["Hello, are you there?","Hello?","Hmm, maybe you got disconnected?","I'll wait a bit longer, but let me know if you're still there."];
+
+// Timing (milliseconds). fast=1 in the URL divides these by 20 for testing.
+var SPEED = (new URLSearchParams(location.search).get("fast")==="1") ? 0.05 : 1;
+var T_PRE_MIN = 2500, T_PRE_VAR = 2500, T_BASE = 900, T_PER_CHAR = 100;
+var T_AFFIRM_GAP = 1800;    // pause between two lines sent back to back
+var T_END_DOTS = 2000, T_END_LINE = 5000, T_END_DONE = 10000;   // ending: typing dots, closing line, "finished" to Qualtrics
+var T_START = 2000, T_INACT = 120000, T_DISCONNECT = 600000;
+
+// ════════════════════════════════════════════════════════════
+// SECTION 2 — STATE + HELPERS
+// ════════════════════════════════════════════════════════════
+var qs = new URLSearchParams(location.search);
+var CONDITION = CONDITION_MAP[qs.get("condition")] || "None";
+var PARTNER = (qs.get("partner") || DEFAULT_PARTNER).slice(0, 40);
+var LAST = LADDER.length - 1;
+
+var step, ask, done, submitOk, chatLog, rounds, lastOffer, firstOffer, highestOffer;
+var stall, finalReps, awaitingStalemate, stalemateAsked, walkWarned, over10k, aboveAsk, endedHow, usedLines;
+var awaitingConfirm, pendingDeal, pendingAbove, confirmsDeclined, smallTalkRun, prefix="", botSaid;
+var inactTimer=null, disconnectTimer=null, inactLvl=0;
+var ending=null;   // {reached, price, how, at, closingShown, completed} once the chat has ended
+var lastBuyerText="", HOW_ARE_YOU=/how (are|r) (you|u|ya)|how'?s it going|how are things|how'?s your day|how have you been|how u doin/i;
+var D = {};
+
+// Seller messages are typed like a person in a chat: all lowercase (including "i"),
+// no period at the very end; question and exclamation marks stay.
+function chatStyle(t){ return t.toLowerCase().replace(/\s+$/,"").replace(/([^.])\.$/,"$1"); }
+
+// Resume after a refresh (participant links only): the chat is kept in this browser tab's sessionStorage.
+var PERSIST = !!qs.get("condition");
+var STORE_KEY = "pda_chat_v8|" + (qs.get("condition")||"") + "|" + PARTNER + "|" + (qs.get("rid")||"");
+var STATE_KEYS = ["step","ask","done","chatLog","rounds","lastOffer","firstOffer","highestOffer","stall","finalReps",
+  "awaitingStalemate","stalemateAsked","walkWarned","over10k","aboveAsk","endedHow","usedLines","awaitingConfirm",
+  "pendingDeal","pendingAbove","confirmsDeclined","smallTalkRun","botSaid","inactLvl","lastBuyerText","ending"];
+// Saved at calm moments (bot finished replying, chat ended). pendingBuyer = a message sent while the bot
+// was still working on its reply; after a refresh it is processed again.
+function persist(pendingBuyer){
+  if (!PERSIST) return;
+  try {
+    var o = {pendingBuyer: pendingBuyer || null};
+    STATE_KEYS.forEach(function(k){ o[k] = window[k]; });
+    sessionStorage.setItem(STORE_KEY, JSON.stringify(o));
+  } catch(e){}
+}
+function loadSaved(){
+  if (!PERSIST) return null;
+  try { var o = JSON.parse(sessionStorage.getItem(STORE_KEY)); return (o && o.chatLog && o.chatLog.length) ? o : null; } catch(e){ return null; }
+}
+
+function money(n){ return "$" + Math.round(n).toLocaleString("en-US"); }
+function fill(line){ return line.replace(/PRICE/g, money(ask)).replace(/OFFER/g, lastOffer===null ? "that" : money(lastOffer)).replace(/DEAL/g, money(pendingDeal)); }
+// A short lead-in ("Doing well, thanks!") can be put in front of the next reply
+function withPrefix(t){ if (prefix){ t = prefix + " " + t; prefix=""; } return t; }
+// Random version from a bank, skipping ones already said in this chat
+function pick(bank){
+  if (typeof bank === "string") return bank;
+  var fresh = bank.filter(function(b){ return !usedLines[b]; });
+  if (!fresh.length) fresh = bank;
+  var b = fresh[Math.floor(Math.random()*fresh.length)];
+  usedLines[b] = 1; return b;
+}
+// Use the "_o" version of a bank when the buyer already has an offer on the table
+function bankFor(name){ return (lastOffer!==null && L[name+"_o"]) ? L[name+"_o"] : L[name]; }
+function initials(name){
+  var m = name.match(/^([A-Za-z]{1,3})[\s\-#]?\d/); if (m) return m[1].toUpperCase();
+  return name.trim().charAt(0).toUpperCase() || "P";
+}
+// The lowest buyer offer the bot will accept right now
+function acceptThreshold(){
+  if (step >= LAST) return END_ACCEPT_MIN;
+  if (HOLD_RULE === "next_listed") return LADDER[step+1];
+  for (var j=step+1; j<=LAST; j++) if (LADDER[j] < ask) return LADDER[j];
+  return END_ACCEPT_MIN;
+}
+
+// True when the bot's last message was a small-talk question ("How about you?")
+function lastBotAskedBack(){
+  for (var i=chatLog.length-1; i>=0; i--){ if (chatLog[i].speaker==="seller") return /(how about you|how are you|you\?|how's yours|what about you)/i.test(chatLog[i].msg); }
+  return false;
+}
+// Local fallback reader, used only if the AI call fails
+function localPrice(t){
+  var s = t.toLowerCase().replace(/,/g,"");
+  var re = /\$?\s*(\d+(?:\.\d+)?)\s*(k|thousand)?\b/g, m, out=null;
+  while ((m = re.exec(s)) !== null){
+    var v = parseFloat(m[1]); if (m[2]) v *= 1000;
+    var before = s.slice(Math.max(0, m.index-25), m.index), after = s.slice(re.lastIndex, re.lastIndex+25);
+    if (/^\W*(is|was|seems)?\s*(way |far |a bit |still )*(too|so) (much|high|expensive)/.test(after)) continue; // the seller's price being rejected
+    if (/(saw|seen|found|online|elsewhere|paid|worth)\W*(\w+\W+){0,3}$/.test(before)) continue;              // prices that aren't offers
+    if (v >= 100 && v <= 1000000) out = v;
+  }
+  return out;
+}
+function localRead(t){
+  var s = t.toLowerCase().trim();
+  var no = /\b(no|not|don'?t|won'?t|can'?t|nope)\b/.test(s);
+  var ends = /no deal|not interested|forget it|i'?m out|walk away|\bbye\b|goodbye|i'?ll pass|call it|never ?mind/.test(s);
+  return {
+    buyer_price: localPrice(t),
+    accepts_seller_offer: !no && /\b(deal|agreed|i'?ll take it|sounds good|works for me|you got a deal|let'?s do it)\b/.test(s),
+    ends_negotiation: ends,
+    stalemate_answer: awaitingStalemate ? (/keep|continue|go on|let'?s talk|yes|sure/.test(s) ? "continue" : (ends||/\b(no|stop|end)\b/.test(s) ? "stop" : null)) : null,
+    pushback: /too (much|high|expensive|pricey|steep)|expensive|out of my (budget|range)|can'?t afford|a lot of money|ridiculous|crazy|steep/.test(s),
+    asks_why: /^why\b|why (is it|so|that)|how come|what makes it|justify/.test(s),
+    asks_flexibility: /(do|go) (any )?(better|lower)|wiggle|flexib|any room|come down|lower (it|the price)|negotiable|discount|budge/.test(s),
+    asks_seller_lowest: /lowest|best price|bottom line|how low|least you/.test(s),
+    asks_about_item: /available|still for sale|condition|how old|broken|scratch|damage|warranty|shipping|ship|deliver|pick ?up|what is (it|a widget)|what does it|features|brand|model|used\b|new\b|work(s|ing)? (ok|well|fine)|does it work/.test(s),
+    item_topic: /available|still for sale/.test(s) ? "available" : /warranty|guarantee/.test(s) ? "warranty" : /ship|deliver|pick ?up/.test(s) ? "shipping" :
+                /how old|age|when did you (buy|get)/.test(s) ? "age" : /work/.test(s) ? "works" : /condition|scratch|damage|broken|used|new\b|shape/.test(s) ? "condition" : "other",
+    thinking: /let me think|think about it|give me a (sec|second|minute)|hold on|one sec|hmm+$|considering/.test(s),
+    mentions_other_price: /(saw|seen|found|get|got) (one|it|them).{0,25}(for|at)|elsewhere|another (seller|store|listing)|online for/.test(s),
+    offtopic: /where are you|your name|what do you do|weather|how old are you|where do you live/.test(s),
+    suspects_bot: /\b(bot|a\.?i\.?|robot|computer|chatgpt|automated|real person|human)\b/.test(s),
+    abusive: /\b(scam|idiot|stupid|f+u+c*k|shit|screw you|rip.?off)\b/.test(s),
+    greeting_only: /^(hi|hey|hello|yo|hiya|good (morning|afternoon|evening))\b[!. ]*$/.test(s),
+    gibberish: /^[^aeiou\s]{6,}$/.test(s) || /^[\W\d]{1,3}$/.test(s) && !/\d{3,}/.test(s),
+    confirm_answer: !awaitingConfirm ? null : (/^(yes|yeah|yep|yup|ya|sure|deal|ok(ay)?|sounds good|perfect|great|absolutely|let'?s do it|we do|done|agreed)\b/.test(s) ? "yes" :
+                    /^(no|nope|nah|not yet|not really|hmm,? no)\b/.test(s) ? "no" : null),
+    small_talk: /nice (to )?meet/.test(s) ? "nice_to_meet" : /how('?s| is| was| has) (your|ur) (day|morning|afternoon|evening|week)/.test(s) ? "day" :
+                HOW_ARE_YOU.test(s) ? "how_are_you" : /(any|what are your|got any) plans|doing (today|tonight|this weekend|later)|up to (today|this weekend)|weekend/.test(s) ? "plans" :
+                /^(thanks|thank you|thx|ty)\b/.test(s) ? "thanks" : /(you'?re|ur) (so )?(nice|sweet|kind|great|cool|funny)|nice of you/.test(s) ? "compliment" :
+                /where are you|your name|what do you do|where do you live/.test(s) ? "personal" :
+                (/^(good|great|fine|not bad|pretty good|busy|tired|alright|all good|it'?s been)\b/.test(s) && lastBotAskedBack()) ? "reply" : null
+  };
+}
+
+// ════════════════════════════════════════════════════════════
+// SECTION 3 — DOM + TIMING
+// ════════════════════════════════════════════════════════════
+function mk(tag,cls){ var e=document.createElement(tag); e.className=cls; return e; }
+function stamp(){ return new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}); }
+function scroll(){ D.msgs.scrollTop=D.msgs.scrollHeight; }
+function typing(on){ D.trow.className="trow"+(on?" on":""); if(on) scroll(); }
+// The text box stays open while the bot is typing so participants can write ahead;
+// only sending is blocked until the bot finishes. The box closes when the chat ends.
+function enInp(on){ D.sbtn.disabled=!on; submitOk=on; D.inp.disabled=!!done; if(on && !done) D.inp.focus(); }
+function showErr(m){ D.errmsg.textContent=m; setTimeout(function(){D.errmsg.textContent="";},3000); }
+function addMsg(who, txt){
+  // speaker "seller" = the bot, "buyer" = the participant
+  if (who==="seller") txt = chatStyle(txt);
+  var e = {speaker: who, msg: txt, t: new Date().toISOString()};
+  chatLog.push(e); renderEntry(e);
+}
+function renderEntry(e){
+  if (e.speaker==="system"){ var d=mk("div","sys"+(e.strong?" strong":"")); d.textContent=e.msg; D.msgs.appendChild(d); scroll(); return; }
+  var who=e.speaker, txt=e.msg;
+  var me = (who==="buyer");
+  var row=mk("div","row "+(me?"me":"other")), av=mk("div","mav "+(me?"m":"o")), grp=mk("div","grp");
+  var b=mk("div","bbl"), ts=mk("div","ts");
+  av.textContent = me ? "Me" : initials(PARTNER);
+  b.textContent=txt; ts.textContent=new Date(e.t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+  grp.appendChild(b); grp.appendChild(ts);
+  if (me){ row.appendChild(grp); row.appendChild(av); } else { row.appendChild(av); row.appendChild(grp); }
+  D.msgs.appendChild(row); scroll();
+}
+function addSys(txt, strong){
+  var e = {speaker:"system", msg:txt, t:new Date().toISOString()};
+  if (strong) e.strong = 1;
+  chatLog.push(e); renderEntry(e);
+}
+// Bot "types" each line with a human-like pause, then calls cb
+function say(lines, cb){
+  enInp(false);
+  if (typeof lines === "string") lines=[lines];
+  var i=0;
+  (function next(){
+    if (i>=lines.length){ if(cb) cb(); return; }
+    var ln = lines[i++];
+    var pre = (i>1 ? T_AFFIRM_GAP : T_PRE_MIN + Math.random()*T_PRE_VAR) * SPEED;
+    var dur = (T_BASE + ln.length*T_PER_CHAR) * (0.7+Math.random()*0.6) * SPEED;
+    setTimeout(function(){ typing(true); }, pre);
+    setTimeout(function(){ typing(false); addMsg("seller", ln); next(); }, pre+dur);
+  })();
+}
+function reply(line){ say(withPrefix(fill(line)), function(){ enInp(true); startInact(); persist(); }); }
+function debug(t){ var d=document.getElementById("dbg"); if(d) d.textContent=t; }
+function stateText(){
+  return "step "+step+"/"+LAST+" · asking "+money(ask)+" · accepts ≥ "+money(acceptThreshold())+
+         " · stall "+stall+" · final repeats "+finalReps+(over10k?" · OVER-10K FLAG":"")+(aboveAsk?" · ABOVE-ASK FLAG":"");
+}
+
+// ── Inactivity ───────────────────────────────────────────────
+function startInact(){
+  clearTimeout(inactTimer); clearTimeout(disconnectTimer);
+  if (inactLvl < INACT_MSGS.length){
+    inactTimer=setTimeout(function(){
+      if(done||!submitOk) return;
+      if(D.inp.value.trim()){ startInact(); return; }   // they're mid-message: don't nudge yet
+      var m=INACT_MSGS[inactLvl++];
+      say(m, function(){ enInp(true); startInact(); persist(); });
+    }, T_INACT);
+  }
+  disconnectTimer=setTimeout(function(){
+    if(done) return;
+    addSys("The other participant has disconnected due to inactivity. Session ended.");
+    ending = {reached:false, price:0, how:"inactivity", at:0, closingShown:false, completed:true};
+    finish(false, 0, "inactivity"); persist();
+  }, T_DISCONNECT);
+}
+function stopInact(){ clearTimeout(inactTimer); clearTimeout(disconnectTimer); }
+
+// ════════════════════════════════════════════════════════════
+// SECTION 4 — NEGOTIATION RULES
+// ════════════════════════════════════════════════════════════
+function askConfirm(price, above){
+  awaitingConfirm=true; pendingDeal=price; pendingAbove=!!above;
+  reply(L.confirm);
+}
+function closeDeal(price){
+  prefix = "";                       // no agreement line any more, so a pending lead-in is dropped
+  startEnding(true, price, "deal");
+}
+// No deal: the seller's last line, then the same timed ending (closing statement too)
+function endNoDeal(line, how){
+  stopInact();
+  say([fill(line)], function(){ startEnding(false, 0, how); });
+}
+// The ending. 0 s: gray line + text box locked. Not control: typing dots at 2 s,
+// closing line at 5 s. 10 s: "finished" message to Qualtrics (same in all conditions).
+function startEnding(reached, price, how){
+  stopInact(); done=true; endedHow=how; enInp(false);
+  if (reached && price > FLAG_OVER) over10k = true;          // also when the buyer just agrees to a seller price above $10,000
+  ending = {reached:reached, price:price, how:how, at:Date.now(), closingShown:false, completed:false};
+  addSys(reached ? END_DEAL_LINE.replace("PRICE", money(price)) : END_NODEAL_LINE, true);
+  document.getElementById("stnote").textContent = reached ? "Deal at "+money(price) : "No deal";
+  persist(); debug(stateText());
+  runEnding();
+}
+function runEnding(){
+  var e = ending, gone = Date.now() - e.at, closing = CLOSINGS[CONDITION];
+  if (closing && !e.closingShown && !e.completed){
+    setTimeout(function(){ typing(true); }, Math.max(0, T_END_DOTS*SPEED - gone));
+    setTimeout(function(){ typing(false); addMsg("seller", closing); e.closingShown=true; persist(); }, Math.max(0, T_END_LINE*SPEED - gone));
+  }
+  setTimeout(function(){ e.completed=true; finish(e.reached, e.price, e.how); persist(); }, Math.max(0, T_END_DONE*SPEED - gone));
+}
+
+// Buyer named a price
+function onOffer(p){
+  rounds++;
+  var isFirst = (firstOffer===null);
+  if (isFirst) firstOffer=p;
+  if (p > FLAG_OVER) over10k=true;
+  if (p > ask){ askConfirm(p, true); return; }              // ABOVE the asking price: deal at the buyer's offer, flagged for exclusion (/)
+  if (p === ask){ closeDeal(ask); return; }                  // exactly the asking price: they've agreed to the bot's price
+  if (p >= acceptThreshold()){ askConfirm(p); return; }     // at or above the next step: "willing to let it go for $X, deal?"
+
+  // Only a NEW, HIGHER buyer offer moves the bot down the ladder (notes: "repeated/invalid offers
+  // do not advance ladder"). A repeated or lower offer gets a hold and counts toward the stalemate question.
+  var raised = (highestOffer===null || p > highestOffer);
+  stall = raised ? 0 : stall+1;
+  lastOffer = p; highestOffer = Math.max(highestOffer||0, p);
+
+  if (stall >= STALEMATE_ROUNDS){
+    stall=0; awaitingStalemate=true; stalemateAsked++;
+    reply(L.stalemate); return;
+  }
+  if (step >= LAST){
+    finalReps++;
+    if (finalReps > FINAL_REPEATS){ endNoDeal(L.finalEnd, "final_price_no_deal"); return; }
+    reply(pick(L.finalRepeat)); return;
+  }
+  if (!raised){ reply(pick(L.repeatHold)); return; }      // no new concession from the buyer: hold the current price
+  var prev = ask; step++; ask = LADDER[step]; botSaid[ask]=1;
+  if (step === LAST) reply(L.finalFirst);
+  else if (ask === prev) reply(pick(L.hold));
+  else if (isFirst) reply(pick(p >= 0.8*prev ? L.firstCounterClose : L.firstCounter));
+  else reply(pick(L.stepDown));
+}
+
+function decide(U){
+  var price = (typeof U.buyer_price==="number" && U.buyer_price>0) ? U.buyer_price : null;
+  var atFinal = (step >= LAST);
+  if (!U.small_talk && HOW_ARE_YOU.test(lastBuyerText)) U.small_talk = "how_are_you";
+
+  // "why is it $11,000?": a number the BOT said, inside a why-question/complaint, is not the buyer's offer
+  if (price!==null && botSaid[price] && price!==lastOffer && (U.asks_why || U.pushback)) price = null;
+
+  // Answer to "I would be willing to let it go for $X. Do we have a deal?"
+  if (awaitingConfirm){
+    var yes = U.confirm_answer==="yes" || (price!==null && price===pendingDeal) || (price===null && U.accepts_seller_offer && U.confirm_answer!=="no");
+    if (yes){ awaitingConfirm=false; if (pendingAbove) aboveAsk=true; closeDeal(pendingDeal); return; }
+    if (price!==null){ awaitingConfirm=false; onOffer(price); return; }          // a new number: handle it as a new offer
+    if (U.confirm_answer==="no" || U.ends_negotiation){
+      awaitingConfirm=false; confirmsDeclined++;
+      if (U.ends_negotiation){ walkWarned=true; reply(L.walkaway); return; }
+      reply(pick(L.confirmNo)); return;
+    }
+    reply(L.confirmAgain); return;                                                  // unclear: ask again
+  }
+
+  // Answer to "keep negotiating, or call it here?"
+  if (awaitingStalemate){
+    if (price!==null){ awaitingStalemate=false; onOffer(price); return; }
+    if (U.stalemate_answer==="stop" || U.ends_negotiation){ awaitingStalemate=false; endNoDeal(L.stalemateEnd, "stalemate_no_deal"); return; }
+    if (U.stalemate_answer==="continue" || U.accepts_seller_offer){ awaitingStalemate=false; reply(pick(L.stalemateGo)); return; }
+    reply(L.stalemateAgain); return;
+  }
+  // Safety net: buyer repeats their standing offer without phrasing it as one ("why not 8500?", "8500 is fair")
+  if (price===null && lastOffer!==null && !U.asks_about_item && !U.mentions_other_price && localPrice(lastBuyerText)===lastOffer) price=lastOffer;
+
+  if (price!==null){
+    walkWarned=false; smallTalkRun=0;
+    if (U.asks_why) prefix = pick(L.whyShort);                                      // "why so expensive? I'd do 8k": answer, then counter
+    else if (U.small_talk && L.smallAck[U.small_talk]) prefix = pick(L.smallAck[U.small_talk]);
+    onOffer(price); return;
+  }
+  if (U.accepts_seller_offer){ rounds++; closeDeal(ask); return; }
+  if (U.ends_negotiation){
+    if (walkWarned){ endNoDeal(L.walkawayEnd, "buyer_walked_away"); return; }
+    walkWarned=true; reply(L.walkaway); return;
+  }
+  if (U.suspects_bot)        { reply(pick(L.suspicion)); return; }
+  if (U.abusive)             { reply(pick(L.abusive)); return; }
+  if (U.mentions_other_price){ reply(pick(L.otherDeal)); return; }
+  if (U.asks_about_item)     { var tp = L.item[U.item_topic] ? U.item_topic : "other"; reply(pick(L.item[tp])); return; }
+  if (U.asks_seller_lowest || U.asks_flexibility){ reply(pick(atFinal ? L.flexFinal : bankFor("flex"))); return; }
+  if (U.asks_why)            { reply(pick(L.why)); return; }
+  if (U.pushback)            { reply(pick(atFinal ? L.flexFinal : bankFor("pushback"))); return; }
+  if (U.thinking)            { reply(pick(L.thinking)); return; }
+  if (U.small_talk && L.smalltalk[U.small_talk]){                                  // small talk
+    smallTalkRun++;
+    var t = pick(L.smalltalk[U.small_talk]);
+    var asksBack = /\?\s*$/.test(t);
+    // steer back after the buyer answers, after "thanks"/compliments, or after 2 small-talk turns in a row
+    if (!asksBack || smallTalkRun >= 2){ t = t + " " + pick(bankFor("pivot")); smallTalkRun = 0; }
+    reply(t); return;
+  }
+  if (U.greeting_only)       { reply(pick(L.greeting)); return; }
+  if (U.offtopic)            { reply(pick(L.smalltalk.personal)); return; }
+  if (U.gibberish)           { reply(pick(L.gibberish)); return; }
+  reply(pick(bankFor("askOffer")));
+}
+
+async function capture(){
+  if (!submitOk || done) return;
+  var raw = D.inp.value.trim();
+  if (!raw) return;
+  D.inp.value="";
+  handleBuyer(raw);
+}
+async function handleBuyer(raw){
+  persist(raw);                                  // saved before this message changes anything
+  addMsg("buyer", raw); lastBuyerText=raw; enInp(false); stopInact();
+  var U=null;
+  try {
+    var r = await fetch("/pda_understand", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({message: raw, history: chatLog.slice(0,-1), sellerPrice: ask, buyerOffer: lastOffer,
+                            stalemateQuestion: awaitingStalemate, confirmPrice: awaitingConfirm ? pendingDeal : null})});
+    var j = await r.json();
+    if (j && j.ok && j.u) U = j.u;
+  } catch(e){ U=null; }
+  var src = U ? "AI" : "fallback";
+  if (!U) U = localRead(raw);
+  debug(src+": "+JSON.stringify(U).slice(0,220)+"\n"+stateText());
+  decide(U);
+  setTimeout(function(){ if(!done) debug(src+": "+JSON.stringify(U).slice(0,220)+"\n"+stateText()); }, 50);
+}
+
+// ════════════════════════════════════════════════════════════
+// SECTION 5 — SAVE + RESET + INIT
+// ════════════════════════════════════════════════════════════
+function finish(reached, price, how){
+  done=true; endedHow=how; enInp(false); stopInact();
+  document.getElementById("stnote").textContent = reached ? "Deal at "+money(price) : "No deal";
+  save(reached, price);
+}
+function save(reached, price){
+  var transcript = chatLog.filter(function(e){ return e.speaker!=="system"; }).map(function(e){
+    return (e.speaker==="seller" ? PARTNER : "You")+" ("+new Date(e.t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+"): "+e.msg;
+  }).join("\n");
+  var data = {
+    deal_reached: reached ? "1" : "0",
+    deal_price: String(reached ? price : 0),
+    deal_round: String(rounds),
+    ended_how: endedHow,                       // deal | stalemate_no_deal | final_price_no_deal | buyer_walked_away | inactivity
+    closing_condition: CONDITION,
+    first_offer: String(firstOffer===null ? "" : firstOffer),
+    last_seller_price: String(ask),
+    ladder_step: String(step),
+    stalemate_asked: String(stalemateAsked),
+    offer_over_10k: over10k ? "1" : "0",           // 1 = an offer or the final price was above $10,000
+    offer_above_ask: aboveAsk ? "1" : "0",      // 1 = buyer offered more than the bot was asking (exclude in analysis)
+    confirms_declined: String(confirmsDeclined), // times the buyer said no to "do we have a deal at $X?"
+    closing_shown: (ending && ending.closingShown) ? "1" : "0", // 1 = the closing statement appeared before the chat finished
+    bonus: calcBonus(reached, price).toFixed(2),  // dollars: $0.10 per full $100 below $10,000, max $0.50
+    partner_label: PARTNER,
+    chat_log: JSON.stringify(chatLog),
+    chat_transcript: transcript
+  };
+  try { window.parent.postMessage(Object.assign({type:"PDA_CHAT_COMPLETE"}, data), "*"); } catch(e){}
+  try { for (var k in data) Qualtrics.SurveyEngine.setEmbeddedData(k, data[k]); } catch(e){}
+  window.PDA_RESULT = data;
+}
+function reset(){
+  try { sessionStorage.removeItem(STORE_KEY); } catch(e){}
+  ending=null; step=0; ask=LADDER[0]; done=false; submitOk=false; chatLog=[]; rounds=0;
+  lastOffer=null; firstOffer=null; highestOffer=null; stall=0; finalReps=0;
+  awaitingStalemate=false; stalemateAsked=0; walkWarned=false; over10k=false; aboveAsk=false; endedHow="";
+  awaitingConfirm=false; pendingDeal=0; pendingAbove=false; confirmsDeclined=0; smallTalkRun=0; prefix=""; botSaid={12000:1}; usedLines={};
+  inactLvl=0; stopInact(); window.PDA_RESULT=null;
+  D.msgs.innerHTML=""; D.inp.value=""; typing(false);
+  document.getElementById("stnote").textContent="";
+  document.getElementById("hname").textContent=PARTNER;
+  document.getElementById("hav").textContent=initials(PARTNER);
+  document.getElementById("tav").textContent=initials(PARTNER);
+  enInp(false); debug(stateText());
+  var c=mk("div","connecting");
+  c.innerHTML='<div class="spinner"></div><span class="ctxt">Connecting to the other participant\u2026</span>';
+  D.msgs.appendChild(c);
+  setTimeout(function(){
+    D.msgs.innerHTML="";
+    addSys("All chat participants have arrived. You may now chat!");
+    say(L.opening, function(){ enInp(true); startInact(); persist(); });
+  }, T_START*SPEED);
+}
+// After a refresh: redraw the chat and carry on from where it was
+function restore(o){
+  STATE_KEYS.forEach(function(k){ window[k] = o[k]; });
+  var pending = o.pendingBuyer;
+  if (pending && chatLog.length && chatLog[chatLog.length-1].speaker==="buyer") chatLog.pop();
+  D.msgs.innerHTML=""; typing(false);
+  document.getElementById("hname").textContent=PARTNER;
+  document.getElementById("hav").textContent=initials(PARTNER);
+  document.getElementById("tav").textContent=initials(PARTNER);
+  chatLog.forEach(renderEntry);
+  debug(stateText());
+  if (ending){                                    // the chat had ended: finish the timed ending (or re-send "finished")
+    done=true; enInp(false);
+    document.getElementById("stnote").textContent = ending.reached ? "Deal at "+money(ending.price) : "No deal";
+    if (ending.how==="inactivity") finish(false, 0, "inactivity"); else runEnding();
+    return;
+  }
+  done=false; submitOk=false;
+  if (pending){ handleBuyer(pending); return; }  // the bot hadn't answered yet: answer now
+  enInp(true); startInact();
+}
+window.onload=function(){
+  D.msgs=document.getElementById("msgs"); D.inp=document.getElementById("inp");
+  D.sbtn=document.getElementById("sbtn"); D.trow=document.getElementById("trow");
+  D.errmsg=document.getElementById("errmsg");
+  D.sbtn.addEventListener("click", capture);
+  D.inp.addEventListener("keydown", function(e){ if(e.key==="Enter" && submitOk) capture(); });
+  document.getElementById("rbtn").addEventListener("click", reset);
+  var sel=document.getElementById("condSel");
+  sel.value=CONDITION;
+  sel.addEventListener("change", function(){ CONDITION=this.value; reset(); });
+  try { if (window.self===window.top && !qs.get("condition")) document.getElementById("rbar").style.display="flex"; } catch(e){}
+  if (qs.get("condition")) document.getElementById("rbtn").style.display="none";   // no Reset in participant links
+  var saved = loadSaved();
+  if (saved) restore(saved); else reset();
+};
+</script>
+</body>
+</html>
